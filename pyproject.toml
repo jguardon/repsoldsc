@@ -35,12 +35,11 @@ company = "Flet"
 copyright = "Copyright (C) 2023-2026 by Flet"
 permissions = ["location"]
 
-# src/assets/icon.png is the icon for every platform. Keep it transparent and
-# filling the whole canvas: web, Windows and Linux show it as-is, and Flet
-# shrinks it to the margin iOS, macOS and Android each mask away. This colour
-# is what sits behind it where transparency cannot survive - the iOS icon, the
-# macOS tile and the Android background layer. Defaults to white.
-# icon_background = "#ffffff"
+# src/assets/icon.svg is the app icon for every platform (desktop and mobile).
+# It is a square, opaque SVG (1024x1024), so no icon_background is needed.
+# src/assets/icon.ico and src/assets/favicon.png (+ src/assets/icons/) are
+# raster copies of it for Windows dev windows (`page.window.icon`) and the
+# development web server, which do not read the SVG as an app icon.
 
 [tool.flet.app]
 path = "src"

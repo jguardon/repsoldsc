@@ -43,9 +43,9 @@ datos.
 ├── src/                        # Código de la aplicación (path de la app Flet)
 │   ├── main.py                 # Punto de entrada
 │   ├── views/
-│   │   └── home_view.py        # Vista principal (header + mapa + botón)
+│   │   └── home_view.py        # Vista principal (header + mapa)
 │   ├── components/
-│   │   ├── app_header.py       # Encabezado con título y hueco de logotipo
+│   │   ├── app_header.py       # Encabezado con título y logotipo
 │   │   ├── osm_map.py          # Mapa, marcadores, clustering y diálogo de ficha
 │   │   └── poi_details_sheet.py# Hoja de detalles de estación y formato de precios
 │   ├── services/
@@ -55,7 +55,11 @@ datos.
 │   │   └── navigation_service.py # Generación de URLs y apertura de navegación
 │   └── assets/
 │       ├── estaciones_servicio.geojson
-│       └── icon.svg
+│       ├── Securitas_AB_logo.svg # Logotipo del encabezado
+│       ├── icon.svg              # Icono fuente de la app (todas las plataformas)
+│       ├── icon.ico              # Icono de ventana en Windows (desarrollo)
+│       ├── favicon.png           # Favicon web (desarrollo)
+│       └── icons/                # Iconos PWA/Apple touch (desarrollo web)
 └── tests/                      # Pruebas unitarias de los servicios y la hoja de detalles
 ```
 
@@ -69,9 +73,9 @@ UI mediante hooks de Flet 1.x:
 
 - **Entrada**: `src/main.py` define `main(page)` y registra `HomeView` con
   `page.render(HomeView)`.
-- **Vistas**: `HomeView` compone `AppHeader`, `OsmMap` y el botón de Google
-  Maps; gestiona el ciclo de vida de la geolocalización (`use_effect`) y el
-  recentrado del mapa mediante una `ft.Ref`.
+- **Vistas**: `HomeView` compone `AppHeader` y `OsmMap`; gestiona el ciclo de
+  vida de la geolocalización (`use_effect`) y el recentrado del mapa mediante
+  una `ft.Ref`.
 - **Componentes**: `OsmMap` mantiene la cámara (centro, zoom, tamaño), agrupa
   eventos y refresca los clusters; convierte nodos en marcadores o grupos; al
   pulsar abre `poi_details_sheet` o hace zoom. `AppHeader` y

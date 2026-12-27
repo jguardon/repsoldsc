@@ -5,7 +5,7 @@ import flet as ft
 
 @ft.component
 def AppHeader(title: str = "Securitas Solred") -> ft.Control:
-    """Encabezado con título y espacio reservado para el logotipo."""
+    """Encabezado con título y logotipo de Securitas."""
     return ft.Container(
         padding=ft.Padding.symmetric(horizontal=16, vertical=12),
         content=ft.Row(
@@ -18,16 +18,19 @@ def AppHeader(title: str = "Securitas Solred") -> ft.Control:
                     weight=ft.FontWeight.BOLD,
                 ),
                 ft.Container(
-                    key="logo_placeholder",
-                    width=44,
-                    height=44,
+                    key="logo",
+                    width=84,
+                    height=40,
+                    padding=ft.Padding.symmetric(horizontal=4, vertical=4),
                     border_radius=10,
-                    bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST,
+                    bgcolor=ft.Colors.WHITE,
                     alignment=ft.Alignment.CENTER,
-                    tooltip="Espacio reservado para el logotipo",
-                    content=ft.Icon(
-                        ft.Icons.IMAGE_OUTLINED,
-                        color=ft.Colors.ON_SURFACE_VARIANT,
+                    content=ft.Image(
+                        src="Securitas_AB_logo.svg",
+                        width=76,
+                        height=32,
+                        fit=ft.BoxFit.CONTAIN,
+                        semantics_label="Securitas",
                     ),
                 ),
             ],

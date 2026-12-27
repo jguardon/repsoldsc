@@ -12,7 +12,7 @@ APP_TITLE = "Securitas Solred"
 
 @ft.component
 def HomeView() -> ft.Control:
-    """Vista principal: encabezado, mapa centrado en el dispositivo y botón."""
+    """Vista principal: encabezado y mapa centrado en el dispositivo."""
     page = ft.context.page
     map_ref = ft.use_memo(lambda: ft.Ref[ftm.Map](), [])
     location_service = ft.use_memo(LocationService, [])
@@ -68,14 +68,6 @@ def HomeView() -> ft.Control:
                             initial_center=DEFAULT_CENTER,
                             initial_zoom=DEFAULT_ZOOM,
                         ),
-                    ),
-                ),
-                ft.Container(
-                    alignment=ft.Alignment.CENTER,
-                    padding=ft.Padding.only(left=16, top=8, right=16, bottom=16),
-                    content=ft.FilledButton(
-                        content="Abrir en Google Maps",
-                        icon=ft.Icons.MAP_OUTLINED,
                     ),
                 ),
             ],
