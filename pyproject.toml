@@ -9,7 +9,8 @@ authors = [
 ]
 dependencies = [
     "flet>=1.2.0",
-    "flet-map==1.2.0"
+    "flet-map==1.2.0",
+    "flet-geolocator==1.2.0"
 ]
 
 [dependency-groups]
@@ -32,6 +33,7 @@ org = "com.mycompany"
 product = "repsoldsc"
 company = "Flet"
 copyright = "Copyright (C) 2023-2026 by Flet"
+permissions = ["location"]
 
 # src/assets/icon.png is the icon for every platform. Keep it transparent and
 # filling the whole canvas: web, Windows and Linux show it as-is, and Flet
