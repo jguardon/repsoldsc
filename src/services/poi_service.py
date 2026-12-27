@@ -3,13 +3,10 @@ from __future__ import annotations
 import json
 import math
 from bisect import bisect_left, bisect_right
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping
-
-DEFAULT_GEOJSON_PATH = (
-    Path(__file__).resolve().parents[1] / "assets" / "estaciones_servicio.geojson"
-)
 
 MAX_MERCATOR_LATITUDE = 85.05112878
 
@@ -157,10 +154,12 @@ def _poi_from_feature(feature: Any) -> Poi | None:
     )
 
 
-def load_pois(path: Path = DEFAULT_GEOJSON_PATH) -> tuple[Poi, ...]:
-    """Lee el GeoJSON y devuelve las estaciones válidas."""
-    with path.open(encoding="utf-8") as geojson_file:
-        document = json.load(geojson_file)
+def parse_pois(content: bytes | str) -> tuple[Poi, ...]:
+    """Interpreta un GeoJSON en memoria y devuelve las estaciones válidas."""
+    try:
+        document = json.loads(content)
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+        raise ValueError("El GeoJSON no es un JSON válido.") from exc
 
     features = document.get("features") if isinstance(document, Mapping) else None
     if not isinstance(features, list):
@@ -170,15 +169,30 @@ def load_pois(path: Path = DEFAULT_GEOJSON_PATH) -> tuple[Poi, ...]:
     return tuple(poi for poi in pois if poi is not None)
 
 
+def load_pois(path: Path) -> tuple[Poi, ...]:
+    """Lee un GeoJSON desde disco y devuelve las estaciones válidas."""
+    return parse_pois(path.read_bytes())
+
+
 class PoiRepository:
     """Índice en memoria para consultar estaciones por zona geográfica."""
 
-    def __init__(self, path: Path = DEFAULT_GEOJSON_PATH) -> None:
-        self._pois = load_pois(path)
+    def __init__(self, pois: Iterable[Poi]) -> None:
+        self._pois = tuple(pois)
         self._pois_by_latitude = tuple(
             sorted(self._pois, key=lambda poi: (poi.latitude, poi.id))
         )
         self._latitudes = tuple(poi.latitude for poi in self._pois_by_latitude)
+
+    @classmethod
+    def from_bytes(cls, content: bytes | str) -> PoiRepository:
+        """Crea el repositorio a partir del contenido de un GeoJSON."""
+        return cls(parse_pois(content))
+
+    @classmethod
+    def from_path(cls, path: Path) -> PoiRepository:
+        """Crea el repositorio a partir de un GeoJSON en disco."""
+        return cls(load_pois(path))
 
     @property
     def poi_count(self) -> int:

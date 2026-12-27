@@ -40,7 +40,7 @@ class DiscountLevel:
         if level >= cls.FIFTEEN:
             return "GREEN_700"
         if level >= cls.TEN:
-            return "AMBER_600"
+            return "AMBER_300"
         if level >= cls.FIVE:
             return "ORANGE_700"
         return None

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from services.poi_cluster_service import (
@@ -11,11 +13,16 @@ from services.poi_service import Poi, PoiRepository
 
 MADRID = (40.4168, -3.7038)
 BARCELONA = (41.3874, 2.1686)
+FIXTURE_PATH = (
+    Path(__file__).resolve().parent
+    / "fixtures"
+    / "estaciones_servicio.geojson"
+)
 
 
 @pytest.fixture(scope="module")
 def repository() -> PoiRepository:
-    return PoiRepository()
+    return PoiRepository.from_path(FIXTURE_PATH)
 
 
 def _station(identifier: str, latitude: float, longitude: float) -> Poi:
@@ -227,3 +234,20 @@ def test_invalid_viewport_is_rejected(repository: PoiRepository) -> None:
         controller.update_viewport(
             MapViewport(MADRID[0], MADRID[1], zoom=-1, width=900, height=700)
         )
+
+
+def test_set_repository_replaces_station_data(
+    repository: PoiRepository,
+) -> None:
+    controller = PoiMapController(repository)
+    viewport = MapViewport(MADRID[0], MADRID[1], zoom=13, width=900, height=700)
+    initial = controller.update_viewport(viewport)
+
+    replacement = PoiRepository([_station("new", *MADRID)])
+    controller.set_repository(replacement)
+    updated = controller.update_viewport(viewport)
+
+    assert initial.loaded_points > 1
+    assert updated.loaded_points == 1
+    assert updated.clusters[0].station is not None
+    assert updated.clusters[0].station.id == "new"

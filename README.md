@@ -2,12 +2,14 @@
 
 Aplicación gráfica multiplataforma (escritorio, web y móvil) desarrollada con
 **Python y Flet** que muestra un mapa interactivo de las estaciones de servicio
-de la red Solred en España. Los datos se cargan localmente desde un GeoJSON
-incluido en la app (≈3 085 estaciones), sin backend ni peticiones a APIs de
-datos.
+de la red Solred en España. Los datos se descargan la primera vez desde un CDN
+(≈3 085 estaciones), se guardan en el dispositivo y se actualizan
+automáticamente cuando el CDN publica una nueva versión.
 
 ## Funcionalidades
 
+- **Datos actualizados desde el CDN**: descarga inicial, caché local persistente
+  y comprobación automática de nuevas versiones al iniciar la app.
 - **Mapa interactivo** con teselas de OpenStreetMap (`flet-map`).
 - **Geolocalización**: al iniciar solicita permisos, obtiene la ubicación del
   dispositivo, centra el mapa y sigue los cambios de posición en tiempo real
@@ -29,7 +31,8 @@ datos.
 | UI | Flet ≥ 1.2.0 (componentes con `@ft.component`, hooks `use_memo`/`use_state`/`use_effect`) |
 | Mapa | `flet-map` 1.2.0 + teselas OpenStreetMap |
 | Ubicación | `flet-geolocator` 1.2.0 |
-| Datos | GeoJSON local (`src/assets/estaciones_servicio.geojson`) |
+| Datos | GeoJSON descargado del CDN y cacheado con `ft.FileStorage` |
+| Red | `httpx` para la descarga y actualización del GeoJSON |
 | Pruebas | pytest con `asyncio_mode = "auto"` (`flet[test]`) |
 | Herramientas dev | `flet-cli`, `flet-desktop`, `flet-web` |
 
@@ -49,12 +52,12 @@ datos.
 │   │   ├── osm_map.py          # Mapa, marcadores, clustering y diálogo de ficha
 │   │   └── poi_details_sheet.py# Hoja de detalles de estación y formato de precios
 │   ├── services/
-│   │   ├── poi_service.py      # Carga/parseo GeoJSON e índice espacial en memoria
+│   │   ├── poi_data_service.py # Descarga CDN, caché local y actualizaciones
+│   │   ├── poi_service.py      # Parseo GeoJSON e índice espacial en memoria
 │   │   ├── poi_cluster_service.py # Proyección, teselado y clustering + controlador
 │   │   ├── location_service.py # Permisos, ubicación actual y seguimiento
 │   │   └── navigation_service.py # Generación de URLs y apertura de navegación
 │   └── assets/
-│       ├── estaciones_servicio.geojson
 │       ├── Securitas_AB_logo.svg # Logotipo del encabezado
 │       ├── icon.svg              # Icono fuente de la app (todas las plataformas)
 │       ├── icon.ico              # Icono de ventana en Windows (desarrollo)
@@ -81,9 +84,15 @@ UI mediante hooks de Flet 1.x:
   pulsar abre `poi_details_sheet` o hace zoom. `AppHeader` y
   `poi_details_sheet` son componentes presentacionales.
 - **Servicios** (lógica pura, testeable y sin UI):
-  - `PoiRepository`: parsea y normaliza el GeoJSON a dataclasses inmutables
-    (`Poi`, `FuelPrice`) y ofrece consultas por rectángulo geográfico y por
-    tesela Web Mercator usando búsqueda binaria sobre latitudes.
+  - `PoiDataService`: descarga el GeoJSON desde
+    `http://ea7dfh.com/estaciones_servicio.geojson`, lo valida y lo guarda con
+    `ft.FileStorage` junto a sus metadatos (`ETag`, `Last-Modified`, `sha256`).
+    En ejecuciones posteriores usa peticiones condicionales y conserva la caché
+    si falla la red o el nuevo archivo no es válido.
+  - `PoiRepository`: parsea y normaliza el GeoJSON (desde disco o memoria) a
+    dataclasses inmutables (`Poi`, `FuelPrice`) y ofrece consultas por
+    rectángulo geográfico y por tesela Web Mercator usando búsqueda binaria
+    sobre latitudes.
   - `PoiMapController` / `cluster_points`: proyecta a píxeles Web Mercator,
     gestiona teselas activas y devuelve `MapCluster` (estación individual o
     grupo con contador).
@@ -92,9 +101,12 @@ UI mediante hooks de Flet 1.x:
   - `NavigationService`: construye URLs `geo:`/Google Maps y usa
     `ft.UrlLauncher`; acepta un `Protocol` inyectable para pruebas.
 
-**Flujo de datos**: `estaciones_servicio.geojson` → `PoiRepository` →
+**Flujo de datos**: CDN → `PoiDataService` → caché local + `PoiRepository` →
 `PoiMapController` → `MapCluster` → marcadores de `OsmMap` → ficha de estación /
-navegación externa.
+navegación externa. En el primer arranque sin caché se muestra una pantalla de
+carga; si la descarga falla se ofrece reintentar. Si ya hay datos locales, el
+mapa aparece de inmediato y la actualización se aplica en segundo plano cuando
+termina.
 
 ## Ejecución
 
@@ -134,9 +146,9 @@ El código fuente de esta aplicación se publica bajo la licencia **MIT**
 - **Logos y marcas**: los logotipos, nombres comerciales y signos distintivos
   (incluidos Securitas, Solred y cualquier marca de terceros) son propiedad de
   sus respectivos titulares y quedan excluidos de la licencia de código.
-- **Datos**: el fichero `src/assets/estaciones_servicio.geojson` y el resto de
-  datos de estaciones de servicio proceden de sus fuentes originales y no están
-  cubiertos por la licencia MIT; se incluyen solo con fines informativos.
+- **Datos**: los datos de estaciones de servicio descargados desde el CDN
+  proceden de sus fuentes originales y no están cubiertos por la licencia MIT;
+  se incluyen solo con fines informativos.
 - **Mapa**: las teselas y la atribución del mapa son © OpenStreetMap
   contributors y están sujetas a la licencia ODbL.
 

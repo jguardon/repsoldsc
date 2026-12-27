@@ -1,19 +1,29 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 from services.poi_service import (
-    DEFAULT_GEOJSON_PATH,
     GeoBounds,
     PoiRepository,
     load_pois,
 )
 
+FIXTURE_PATH = (
+    Path(__file__).resolve().parent
+    / "fixtures"
+    / "estaciones_servicio.geojson"
+)
+
+
+def _repository() -> PoiRepository:
+    return PoiRepository.from_path(FIXTURE_PATH)
+
 
 def test_repository_loads_all_stations_with_typed_data() -> None:
-    repository = PoiRepository()
+    repository = _repository()
 
-    assert repository.poi_count == 3085
+    assert repository.poi_count == 34
 
     first = repository.all_pois[0]
     assert first.name == "CRED LAS CHUMBERAS"
@@ -26,7 +36,7 @@ def test_repository_loads_all_stations_with_typed_data() -> None:
 
 
 def test_bounds_query_matches_brute_force_filter() -> None:
-    repository = PoiRepository()
+    repository = _repository()
     bounds = GeoBounds(south=40.3, west=-3.9, north=40.5, east=-3.6)
 
     result = repository.pois_in_bounds(bounds)
@@ -50,7 +60,7 @@ def test_wrapped_bounds_include_longitudes_on_both_sides() -> None:
 
 
 def test_tiles_partition_all_stations_without_duplicates() -> None:
-    repository = PoiRepository()
+    repository = _repository()
     level = 5
     tile_count = 1 << level
     station_ids: list[str] = []
@@ -101,5 +111,8 @@ def test_invalid_features_are_ignored(tmp_path) -> None:
     assert pois[0].services == ()
 
 
-def test_default_geojson_exists() -> None:
-    assert DEFAULT_GEOJSON_PATH.is_file()
+def test_repository_can_be_loaded_from_bytes() -> None:
+    repository = PoiRepository.from_bytes(FIXTURE_PATH.read_bytes())
+
+    assert repository.poi_count == 34
+    assert load_pois(FIXTURE_PATH) == repository.all_pois

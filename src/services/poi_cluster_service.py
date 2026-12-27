@@ -215,6 +215,17 @@ class PoiMapController:
     def loaded_points(self) -> int:
         return sum(len(points) for points in self._tile_points.values())
 
+    def set_repository(self, repository: PoiRepository) -> None:
+        """Sustituye los datos de estaciones e invalida la caché de teselas."""
+        if repository is self._repository:
+            return
+        self._repository = repository
+        self._level = None
+        self._active_tiles.clear()
+        self._tile_points.clear()
+        self._cluster_cache_key = None
+        self._cluster_cache = ()
+
     def update_viewport(self, viewport: MapViewport) -> ViewportUpdate:
         """Actualiza las teselas activas y devuelve solo los nodos visibles."""
         self._validate_viewport(viewport)

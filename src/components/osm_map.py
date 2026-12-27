@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -19,6 +20,7 @@ from services.navigation_service import (
 )
 
 OSM_TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+APP_REPOSITORY_URL = "https://github.com/jguardon/repsoldsc"
 DEFAULT_CENTER = ftm.MapLatitudeLongitude(latitude=40.4168, longitude=-3.7038)
 DEFAULT_ZOOM = 13
 LOCATION_ZOOM = 16
@@ -26,6 +28,9 @@ LOCATION_ZOOM = 16
 CLUSTER_REFRESH_DELAY_SECONDS = 0.12
 CLUSTER_ZOOM_STEP = 2.0
 MAX_CLUSTER_ZOOM = 18.0
+ROTATION_DISABLED_FLAGS = (
+    ftm.InteractionFlag.ALL & ~ftm.InteractionFlag.ROTATE
+)
 NAVIGATION_ERROR_MESSAGE = (
     "No se pudo abrir la aplicación de navegación en este dispositivo."
 )
@@ -147,23 +152,10 @@ def _station_marker(node: MapCluster, on_click: Any) -> ftm.Marker:
     )
 
 
-def _get_legend_text_color() -> str:
-    """Devuelve el color de texto apropiado según el tema actual de la página."""
-    # Accedemos a la página through ft.context.page en tiempo de ejecución
-    # pero como esto es un función auxiliar llamada al construir el UI,
-    # usaremos un parámetro que pasaremos desde el componente.
-    # Valor por defecto para compilación estática:
-    return ft.Colors.BLACK
-
-
-def _legend_row(page: ft.Page | None = None) -> ft.Row:
+def _legend_row() -> ft.Row:
     """Fila de leyenda con círculos de color y texto descriptivo.
     El color del texto se adapta automáticamente al modo claro/oscuro."""
-    # Determinar color de texto según tema
-    if page and page.theme_mode == ft.ThemeMode.DARK:
-        text_color = ft.Colors.WHITE
-    else:
-        text_color = ft.Colors.BLACK
+    text_color = ft.Colors.ON_SURFACE
 
     return ft.Row(
         spacing=6,
@@ -184,7 +176,7 @@ def _legend_row(page: ft.Page | None = None) -> ft.Row:
                 width=16,
                 height=16,
                 border_radius=4,
-                bgcolor=ft.Colors.AMBER_600,
+                bgcolor=ft.Colors.AMBER_300,
             ),
             ft.Text(
                 "10%",
@@ -211,17 +203,22 @@ def _legend_row(page: ft.Page | None = None) -> ft.Row:
 @ft.component
 def OsmMap(
     map_ref: ft.Ref[ftm.Map],
+    repository: PoiRepository,
     initial_center: ftm.MapLatitudeLongitude = DEFAULT_CENTER,
     initial_zoom: int = DEFAULT_ZOOM,
+    on_location_button_click: Callable[[], None] | None = None,
 ) -> ft.Control:
     """Mapa interactivo con teselas de OpenStreetMap y estaciones agrupadas, con leyenda de descuentos."""
     page = ft.context.page
 
-    repository = ft.use_memo(PoiRepository, [])
     cluster_controller = ft.use_memo(
         lambda: PoiMapController(repository),
         [],
     )
+    current_repository = ft.use_memo(lambda: [repository], [])
+    if current_repository[0] is not repository:
+        current_repository[0] = repository
+        cluster_controller.set_repository(repository)
     navigation_service = ft.use_memo(
         lambda: NavigationService(
             prefer_native=prefers_native_navigation(page),
@@ -238,7 +235,8 @@ def OsmMap(
         [],
     )
     refresh_loop = ft.use_memo(_RefreshLoop, [])
-    clusters, set_clusters = ft.use_state(tuple[MapCluster, ...]())
+    initial_clusters: tuple[MapCluster, ...] = ()
+    clusters, set_clusters = ft.use_state(initial_clusters)
 
     ft.use_effect(
         setup=lambda: None,
@@ -252,7 +250,6 @@ def OsmMap(
                 url_template=OSM_TILE_URL,
                 user_agent_package_name="repsoldsc/0.1.0",
             ),
-            ftm.SimpleAttribution(text="© OpenStreetMap contributors"),
         ],
         [],
     )
@@ -289,6 +286,15 @@ def OsmMap(
     def schedule_refresh(delay: float = CLUSTER_REFRESH_DELAY_SECONDS) -> None:
         if refresh_loop.request():
             page.run_task(refresh_clusters, delay)
+
+    def handle_repository_change() -> None:
+        set_clusters(())
+        schedule_refresh(delay=0.0)
+
+    ft.use_effect(
+        setup=handle_repository_change,
+        dependencies=[repository],
+    )
 
     def apply_camera(camera_snapshot: Any) -> None:
         center = getattr(camera_snapshot, "center", None)
@@ -396,11 +402,7 @@ def OsmMap(
         ftm.MarkerLayer(markers=markers),
     ]
 
-    # Leyenda con colores que se adaptan al tema
-    # Usamos la función _legend_row pasando la página actual
-    legend = _legend_row(page=page)
-
-    # Return a Container with the map and legend using Stack
+    # Return a Container with the map, legend and attribution using Stack
     # The map expands to fill available space; the legend stays in bottom-left
     return ft.Container(
         content=ft.Stack(
@@ -410,14 +412,50 @@ def OsmMap(
                     expand=True,
                     initial_center=initial_center,
                     initial_zoom=initial_zoom,
+                    initial_rotation=0.0,
+                    interaction_configuration=ftm.InteractionConfiguration(
+                        flags=ROTATION_DISABLED_FLAGS,
+                        keyboard_configuration=ftm.KeyboardConfiguration(
+                            enable_qe_rotating=False,
+                        ),
+                        cursor_keyboard_rotation_configuration=(
+                            ftm.CursorKeyboardRotationConfiguration.disabled()
+                        ),
+                    ),
                     layers=layers,
                     on_init=handle_map_init,
                     on_position_change=handle_position_change,
                     on_size_change=handle_size_change,
                 ),
+                # Botón para centrar el mapa en la ubicación actual
+                ft.Container(
+                    width=44,
+                    height=44,
+                    right=12,
+                    bottom=36,
+                    border_radius=22,
+                    bgcolor=ft.Colors.SURFACE,
+                    alignment=ft.Alignment.CENTER,
+                    tooltip="Centrar en mi ubicación",
+                    shadow=ft.BoxShadow(
+                        blur_radius=8,
+                        offset=ft.Offset(0, 2),
+                        color=ft.Colors.with_opacity(0.25, ft.Colors.BLACK),
+                    ),
+                    on_click=lambda _event: (
+                        on_location_button_click()
+                        if on_location_button_click is not None
+                        else None
+                    ),
+                    content=ft.Icon(
+                        ft.Icons.MY_LOCATION,
+                        color=ft.Colors.PRIMARY,
+                        size=22,
+                    ),
+                ),
                 # Leyenda posicionada en bottom-left del Stack
                 ft.Container(
-                    content=_legend_row(page=page),
+                    content=_legend_row(),
                     bgcolor=ft.Colors.SURFACE,
                     border=ft.Border(
                         top=ft.BorderSide(1, ft.Colors.OUTLINE_VARIANT),
@@ -426,6 +464,23 @@ def OsmMap(
                     bottom=0,
                     width=200,
                     padding=ft.Padding(8, 4, 8, 4),
+                ),
+                # Atribución posicionada en bottom-right del Stack
+                ft.Container(
+                    content=ft.Text(
+                        "Acerca de",
+                        size=10,
+                        color=ft.Colors.ON_SURFACE,
+                    ),
+                    bgcolor=ft.Colors.SURFACE,
+                    padding=ft.Padding.symmetric(horizontal=8, vertical=4),
+                    right=0,
+                    bottom=0,
+                    tooltip="© OpenStreetMap contributors",
+                    action=ft.OpenUrl(
+                        APP_REPOSITORY_URL,
+                        target=ft.UrlTarget.BLANK,
+                    ),
                 ),
             ],
             alignment=ft.Alignment(0, 0),

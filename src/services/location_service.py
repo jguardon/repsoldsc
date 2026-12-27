@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Any
 
-import flet as ft
 import flet_geolocator as ftg
+
+logger = logging.getLogger(__name__)
 
 GRANTED_PERMISSIONS = (
     ftg.GeolocatorPermissionStatus.WHILE_IN_USE,
@@ -37,35 +40,93 @@ class LocationService:
     """Obtiene y sigue la ubicación del dispositivo mediante flet-geolocator."""
 
     def __init__(self) -> None:
+        # Sin time_limit: en macOS el primer fix puede tardar bastante en
+        # llegar. La precisión MEDIUM es suficiente para centrar el mapa.
         self._geolocator = ftg.Geolocator(
             configuration=ftg.GeolocatorConfiguration(
-                accuracy=ftg.GeolocatorPositionAccuracy.HIGH,
-                time_limit=ft.Duration(seconds=20),
+                accuracy=ftg.GeolocatorPositionAccuracy.MEDIUM,
             )
         )
         self._on_location_change: Callable[[DeviceLocation], None] | None = None
         self._tracking_started = False
 
-    async def get_current_location(self) -> DeviceLocation:
-        """Comprueba permisos y devuelve la ubicación actual del dispositivo."""
+    async def ensure_location_access(self) -> None:
+        """Comprueba que el servicio de ubicación y el permiso estén disponibles."""
         try:
             service_enabled = await self._geolocator.is_location_service_enabled()
-            if not service_enabled:
-                raise LocationError(
-                    "La ubicación del dispositivo está desactivada. "
-                    "Actívala en los ajustes del sistema."
-                )
+        except Exception as exc:
+            logger.warning(
+                "No se pudo comprobar el servicio de ubicación",
+                exc_info=True,
+            )
+            raise LocationError(
+                "No se pudo comprobar la ubicación del dispositivo."
+            ) from exc
 
+        if not service_enabled:
+            raise LocationError(
+                "La ubicación del dispositivo está desactivada. "
+                "Actívala en los ajustes del sistema."
+            )
+
+        try:
             await self._ensure_permission()
-            position = await self._geolocator.get_current_position()
         except LocationError:
             raise
         except Exception as exc:
+            logger.warning(
+                "No se pudo obtener el permiso de ubicación",
+                exc_info=True,
+            )
+            raise LocationError(
+                "No se pudo obtener el permiso de ubicación del dispositivo."
+            ) from exc
+
+    async def get_current_location(
+        self, *, check_access: bool = True
+    ) -> DeviceLocation:
+        """Devuelve la última ubicación conocida o la posición actual."""
+        if check_access:
+            await self.ensure_location_access()
+
+        last_known = await self._get_last_known_location()
+        if last_known is not None:
+            return last_known
+
+        try:
+            position = await self._geolocator.get_current_position()
+        except Exception as exc:
+            logger.warning(
+                "No se pudo obtener la ubicación actual",
+                exc_info=True,
+            )
+            if isinstance(exc, TimeoutError) or "timed out" in str(exc).lower():
+                raise LocationError(
+                    "La ubicación tardó demasiado en obtenerse. Inténtalo de nuevo."
+                ) from exc
             raise LocationError(
                 "No se pudo obtener la ubicación del dispositivo."
             ) from exc
 
         return DeviceLocation.from_position(position)
+
+    async def _get_last_known_location(self) -> DeviceLocation | None:
+        try:
+            position = await self._geolocator.get_last_known_position()
+        except Exception:
+            logger.debug(
+                "No hay última ubicación conocida disponible",
+                exc_info=True,
+            )
+            return None
+
+        if position is None:
+            return None
+
+        try:
+            return DeviceLocation.from_position(position)
+        except LocationError:
+            return None
 
     def start_tracking(
         self, on_location_change: Callable[[DeviceLocation], None]
@@ -76,6 +137,7 @@ class LocationService:
             return
 
         self._geolocator.on_position_change = self._handle_position_change
+        self._geolocator.on_error = self._handle_error
         self._geolocator.update()
         self._tracking_started = True
 
@@ -87,6 +149,7 @@ class LocationService:
 
         self._tracking_started = False
         self._geolocator.on_position_change = None
+        self._geolocator.on_error = None
         try:
             self._geolocator.update()
         except RuntimeError:
@@ -121,3 +184,9 @@ class LocationService:
             return
 
         callback(location)
+
+    def _handle_error(self, event: Any) -> None:
+        logger.warning(
+            "Error de geolocalización: %s",
+            getattr(event, "data", event),
+        )
