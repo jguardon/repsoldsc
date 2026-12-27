@@ -5,6 +5,7 @@ from collections.abc import Callable
 import flet as ft
 
 from services.poi_service import FuelPrice, Poi
+from services.poi_discount import DiscountLevel, max_level_from_poi, color_for_level
 
 
 def format_price(value: float | None) -> str:
@@ -55,6 +56,29 @@ def _info_row(icon: ft.IconData, text: str) -> ft.Row:
     )
 
 
+def _discount_badge(discount_cts_l: float | None) -> ft.Container | None:
+    """Devuelve un badge circular con el color según el descuento, o None si no hay descuento."""
+    if discount_cts_l is None or discount_cts_l <= 0:
+        return None
+    level = DiscountLevel.from_cts_l(discount_cts_l)
+    color = color_for_level(level)
+    if color is None:
+        return None
+    # Mapeo de niveles a textos cortos
+    level_text = {5: "5%", 10: "10%", 15: "15%"}[level]
+    return ft.Container(
+        padding=ft.Padding.symmetric(horizontal=6, vertical=3),
+        border_radius=20,
+        bgcolor=getattr(ft.Colors, color),
+        content=ft.Text(
+            level_text,
+            size=10,
+            weight=ft.FontWeight.BOLD,
+            color=ft.Colors.WHITE,
+        ),
+    )
+
+
 def _fuel_card(fuel: FuelPrice) -> ft.Container:
     details: list[ft.Control] = [
         ft.Text(fuel.kind, weight=ft.FontWeight.BOLD),
@@ -74,7 +98,7 @@ def _fuel_card(fuel: FuelPrice) -> ft.Container:
     discount = format_discount(fuel.discount_cts_l)
     if discount:
         price_controls.append(
-            ft.Text(discount, size=11, color=ft.Colors.ON_SURFACE_VARIANT)
+            _discount_badge(fuel.discount_cts_l)
         )
 
     return ft.Container(

@@ -7,14 +7,16 @@ from typing import Any
 import flet as ft
 import flet_map as ftm
 
+from services.poi_cluster_service import MapCluster, MapViewport, PoiMapController
+from services.poi_discount import DiscountLevel, color_for_level
+from services.poi_service import Poi, PoiRepository
+
 from components.poi_details_sheet import build_poi_details_sheet
 from services.navigation_service import (
     NavigationService,
     build_web_directions_url,
     prefers_native_navigation,
 )
-from services.poi_cluster_service import MapCluster, MapViewport, PoiMapController
-from services.poi_service import Poi, PoiRepository
 
 OSM_TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
 DEFAULT_CENTER = ftm.MapLatitudeLongitude(latitude=40.4168, longitude=-3.7038)
@@ -90,19 +92,47 @@ def _cluster_marker(node: MapCluster, on_click: Any) -> ftm.Marker:
 
 def _station_marker(node: MapCluster, on_click: Any) -> ftm.Marker:
     station_name = node.station.name if node.station is not None else "Estación"
+    # Calculamos el máximo nivel de descuento de todos los combustibles de la estación
+    max_level = DiscountLevel.NONE
+    if node.station and node.station.fuels:
+        max_level = DiscountLevel.max_level_from_poi(node.station.fuels)
+    discount_badge = None
+    if max_level >= DiscountLevel.FIVE:
+        color = DiscountLevel.color_for_level(max_level)
+        if color:
+            level_text = {5: "5", 10: "10", 15: "15"}[max_level]
+            discount_badge = ft.Container(
+                width=24,
+                height=24,
+                border_radius=12,
+                bgcolor=getattr(ft.Colors, color),
+                alignment=ft.Alignment(1, -1),  # top-right
+                content=ft.Text(
+                    level_text,
+                    size=12,
+                    weight=ft.FontWeight.BOLD,
+                    color=ft.Colors.WHITE,
+                    text_align=ft.TextAlign.CENTER,
+                ),
+            )
     content = ft.Container(
-        width=36,
-        height=36,
+        width=44,
+        height=44,
         border_radius=18,
         border=ft.Border.all(2, ft.Colors.PRIMARY),
         bgcolor=ft.Colors.SURFACE,
         alignment=ft.Alignment.CENTER,
         tooltip=station_name,
         on_click=on_click,
-        content=ft.Icon(
-            ft.Icons.LOCAL_GAS_STATION,
-            size=19,
-            color=ft.Colors.PRIMARY,
+        content=ft.Row(
+            controls=[
+                ft.Icon(
+                    ft.Icons.LOCAL_GAS_STATION,
+                    size=19,
+                    color=ft.Colors.PRIMARY,
+                ),
+                discount_badge if discount_badge else ft.Container(),
+            ],
         ),
     )
     return ftm.Marker(
@@ -111,9 +141,70 @@ def _station_marker(node: MapCluster, on_click: Any) -> ftm.Marker:
             latitude=node.latitude,
             longitude=node.longitude,
         ),
-        width=40,
-        height=40,
+        width=48,
+        height=48,
         alignment=ft.Alignment.CENTER,
+    )
+
+
+def _get_legend_text_color() -> str:
+    """Devuelve el color de texto apropiado según el tema actual de la página."""
+    # Accedemos a la página through ft.context.page en tiempo de ejecución
+    # pero como esto es un función auxiliar llamada al construir el UI,
+    # usaremos un parámetro que pasaremos desde el componente.
+    # Valor por defecto para compilación estática:
+    return ft.Colors.BLACK
+
+
+def _legend_row(page: ft.Page | None = None) -> ft.Row:
+    """Fila de leyenda con círculos de color y texto descriptivo.
+    El color del texto se adapta automáticamente al modo claro/oscuro."""
+    # Determinar color de texto según tema
+    if page and page.theme_mode == ft.ThemeMode.DARK:
+        text_color = ft.Colors.WHITE
+    else:
+        text_color = ft.Colors.BLACK
+
+    return ft.Row(
+        spacing=6,
+        controls=[
+            ft.Container(
+                width=16,
+                height=16,
+                border_radius=4,
+                bgcolor=ft.Colors.GREEN_700,
+            ),
+            ft.Text(
+                "15%",
+                size=10,
+                color=text_color,
+                weight=ft.FontWeight.BOLD,
+            ),
+            ft.Container(
+                width=16,
+                height=16,
+                border_radius=4,
+                bgcolor=ft.Colors.AMBER_600,
+            ),
+            ft.Text(
+                "10%",
+                size=10,
+                color=text_color,
+                weight=ft.FontWeight.BOLD,
+            ),
+            ft.Container(
+                width=16,
+                height=16,
+                border_radius=4,
+                bgcolor=ft.Colors.ORANGE_700,
+            ),
+            ft.Text(
+                "5%",
+                size=10,
+                color=text_color,
+                weight=ft.FontWeight.BOLD,
+            ),
+        ],
     )
 
 
@@ -123,7 +214,7 @@ def OsmMap(
     initial_center: ftm.MapLatitudeLongitude = DEFAULT_CENTER,
     initial_zoom: int = DEFAULT_ZOOM,
 ) -> ft.Control:
-    """Mapa interactivo con teselas de OpenStreetMap y estaciones agrupadas."""
+    """Mapa interactivo con teselas de OpenStreetMap y estaciones agrupadas, con leyenda de descuentos."""
     page = ft.context.page
 
     repository = ft.use_memo(PoiRepository, [])
@@ -147,7 +238,7 @@ def OsmMap(
         [],
     )
     refresh_loop = ft.use_memo(_RefreshLoop, [])
-    clusters, set_clusters = ft.use_state(tuple())
+    clusters, set_clusters = ft.use_state(tuple[MapCluster, ...]())
 
     ft.use_effect(
         setup=lambda: None,
@@ -305,13 +396,39 @@ def OsmMap(
         ftm.MarkerLayer(markers=markers),
     ]
 
-    return ftm.Map(
-        ref=map_ref,
+    # Leyenda con colores que se adaptan al tema
+    # Usamos la función _legend_row pasando la página actual
+    legend = _legend_row(page=page)
+
+    # Return a Container with the map and legend using Stack
+    # The map expands to fill available space; the legend stays in bottom-left
+    return ft.Container(
+        content=ft.Stack(
+            [
+                ftm.Map(
+                    ref=map_ref,
+                    expand=True,
+                    initial_center=initial_center,
+                    initial_zoom=initial_zoom,
+                    layers=layers,
+                    on_init=handle_map_init,
+                    on_position_change=handle_position_change,
+                    on_size_change=handle_size_change,
+                ),
+                # Leyenda posicionada en bottom-left del Stack
+                ft.Container(
+                    content=_legend_row(page=page),
+                    bgcolor=ft.Colors.SURFACE,
+                    border=ft.Border(
+                        top=ft.BorderSide(1, ft.Colors.OUTLINE_VARIANT),
+                    ),
+                    left=0,
+                    bottom=0,
+                    width=200,
+                    padding=ft.Padding(8, 4, 8, 4),
+                ),
+            ],
+            alignment=ft.Alignment(0, 0),
+        ),
         expand=True,
-        initial_center=initial_center,
-        initial_zoom=initial_zoom,
-        layers=layers,
-        on_init=handle_map_init,
-        on_position_change=handle_position_change,
-        on_size_change=handle_size_change,
     )
