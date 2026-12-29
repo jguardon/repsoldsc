@@ -30,7 +30,7 @@ testpaths = ["tests"]
 pythonpath = ["src"]
 
 [tool.flet]
-org = "com.mycompany"
+org = "com.securitas"
 product = "repsoldsc"
 company = "Flet"
 copyright = "Copyright (C) 2023-2026 by Flet"
